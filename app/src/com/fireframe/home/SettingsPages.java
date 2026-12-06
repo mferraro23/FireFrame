@@ -80,7 +80,7 @@ final class SettingsPages {
         new Setting("night_until", "Night until", "6", new String[] {"5", "6", "7", "8"}, new String[] {"5:00", "6:00", "7:00", "8:00"}),
     };
     static final Setting[] DOCK_SETTINGS = {
-        new Setting("dock_size", "Dock size", "normal", new String[] {"normal", "compact"}, new String[] {"Normal", "Compact"}),
+        new Setting("dock_size", "Dock size", "normal", new String[] {"normal", "compact", "mini"}, new String[] {"Normal", "Compact", "Mini"}),
         new Setting("dock_fit", "Dynamic dock", "off", OFF_ON, OFF_ON_SHOWN),
         new Setting("labels", "Labels", "always", new String[] {"always", "focus", "never"}, new String[] {"Always", "Only when selected", "Never"}),
         new Setting("drawer_labels", "App names in the drawer", "on", new String[] {"on", "off"}, OFF_ON_SHOWN_REV),

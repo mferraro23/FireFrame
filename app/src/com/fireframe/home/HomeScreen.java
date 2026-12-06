@@ -20,6 +20,7 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.tv.TvInputManager;
 import android.net.Uri;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -62,6 +63,7 @@ import java.util.Set;
 public class HomeScreen extends FrameLayout {
     // The dock when nothing is saved yet: these, in order, if installed, topped up to six with other apps.
     static final String[] DEFAULT_DOCK = {
+        "input:com.mediatek.tvinput/.hdmi.HDMIInputService/HW4", // Roku, see INPUTS
         "com.netflix.ninja",
         "com.amazon.firetv.youtube", "com.google.android.youtube.tv",
         "com.disney.disneyplus",
@@ -91,6 +93,16 @@ public class HomeScreen extends FrameLayout {
             {"org.jellyfin.androidtv", "jellyfin"}, {"org.xbmc.kodi", "kodi"},
         };
         for (String[] e : m) LOGOS.put(e[0], e[1]);
+        LOGOS.put("input:com.mediatek.tvinput/.hdmi.HDMIInputService/HW4", "roku");
+    }
+
+    // HDMI inputs shown as tiles, like apps: "input:" + the TV input ID, and its name. Opened by InputPlayer.
+    // HW4 is HDMI 1 on this TV (Fire TV smart TV, MediaTek), found with the remote's HDMI 1 key.
+    // Only inputs the TV actually has show up. Add a line here for each port that has something plugged in.
+    static final String INPUT_PREFIX = "input:";
+    static final Map<String, String> INPUTS = new LinkedHashMap<>();
+    static {
+        INPUTS.put("input:com.mediatek.tvinput/.hdmi.HDMIInputService/HW4", "Roku");
     }
 
     // Other home screens, and Fire OS internals that list themselves as apps, never show up.
@@ -312,6 +324,13 @@ public class HomeScreen extends FrameLayout {
                 if (p.length == 2 && st != null && st.values != null && Arrays.asList(st.values).contains(p[1])) settings.set(st, p[1]);
             }
         }
+        // "dock": the dock's tiles in order, comma separated, e.g. "input:com.mediatek.tvinput/.hdmi.HDMIInputService/HW4".
+        String dockSet = intent == null ? null : intent.getStringExtra("dock");
+        if (dockSet != null) {
+            prefs.edit().putString("dock", dockSet).apply();
+            dockVersion++;
+            buildDock();
+        }
         if (slide != null && Arrays.asList(SettingsPages.SLIDE_VALUES).contains(slide)) {
             prefs.edit().putString("slide", slide).putLong("slide_at", System.currentTimeMillis()).apply();
         }
@@ -422,6 +441,13 @@ public class HomeScreen extends FrameLayout {
                     labels.put(p, r.activityInfo.applicationInfo.loadLabel(pm).toString());
             }
         }
+        TvInputManager tim = (TvInputManager) ctx.getSystemService(Context.TV_INPUT_SERVICE);
+        for (Map.Entry<String, String> in : INPUTS.entrySet()) {
+            try {
+                if (tim != null && tim.getTvInputInfo(in.getKey().substring(INPUT_PREFIX.length())) != null)
+                    labels.put(in.getKey(), in.getValue());
+            } catch (Exception ignored) {} // no TV inputs on this device
+        }
         List<String> names = new ArrayList<>(labels.keySet());
         Collections.sort(names, (a, b) -> labels.get(a).compareToIgnoreCase(labels.get(b)));
         Map<String, String> sorted = new LinkedHashMap<>();
@@ -456,8 +482,10 @@ public class HomeScreen extends FrameLayout {
 
     // Dock size, in the 1920x1080 layout. Compact fits a seventh app on the dock.
     boolean compact() { return "compact".equals(prefs.getString("dock_size", "normal")); }
-    int tileW() { return compact() ? 240 : 288; }
-    int tileH() { return compact() ? 168 : 200; }
+    // Mini: a small glass pill per tile, for a dock of one or two wordmarks (like the Roku input tile).
+    boolean mini() { return "mini".equals(prefs.getString("dock_size", "normal")); }
+    int tileW() { return mini() ? 200 : compact() ? 240 : 288; }
+    int tileH() { return mini() ? 80 : compact() ? 168 : 200; }
 
     void saveDock() {
         // Hidden apps aren't in the shown dock, but they keep a place in the saved one: shown again, they are back on the dock.
@@ -499,14 +527,17 @@ public class HomeScreen extends FrameLayout {
     // Where a dock for this many tiles sits, in the 1920x1080 layout: the full width, or with "Dynamic dock" on,
     // centred and only as wide as its tiles. The quick menu uses it too, so both docks are the same size.
     int[] dockBox(int tiles) {
-        int h = tileH() + 30;
-        int w = dockFit() ? Math.min(1800, Math.max(1, tiles) * tileW() + 30) : 1720; // 1800 leaves room for six full tiles
+        int pad = mini() ? 12 : 30; // Mini: the glass hugs the pill
+        int h = tileH() + pad;
+        int w = dockFit() ? Math.min(1800, Math.max(1, tiles) * tileW() + pad) : 1720; // 1800 leaves room for six full tiles
         return new int[] {(1920 - w) / 2, 910 - h, w, h};
     }
 
     // The dock's place. A change of width glides smoothly, always around the centre.
     void layoutDock(boolean animate) {
         int[] box = dockBox(dock.size()); // an empty dock still shows its plus tile
+        int inset = px((mini() ? 12 : 30) / 2); // half of dockBox's padding on each side, so tiles sit in the middle
+        glass.getChildAt(0).setPadding(inset, inset, inset, inset);
         final FrameLayout.LayoutParams to = at(box[0], box[1], box[2], box[3]);
         if (dockAnim != null) dockAnim.cancel();
         final FrameLayout.LayoutParams now = (FrameLayout.LayoutParams) glass.getLayoutParams();
@@ -565,6 +596,16 @@ public class HomeScreen extends FrameLayout {
     }
 
     void startApp(String p) {
+        if (p.startsWith(INPUT_PREFIX)) {
+            try {
+                ctx.startActivity(new Intent(ctx, InputPlayer.class)
+                    .putExtra(InputPlayer.EXTRA_INPUT, p.substring(INPUT_PREFIX.length()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception e) {
+                showCaption(L.t("Couldn't open that input"));
+            }
+            return;
+        }
         Intent i = pm.getLeanbackLaunchIntentForPackage(p);
         if (i == null) i = pm.getLaunchIntentForPackage(p);
         try {
@@ -586,7 +627,9 @@ public class HomeScreen extends FrameLayout {
         if (logo != null) {
             icon.setImageBitmap(logo(logo));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            col.addView(icon, new LinearLayout.LayoutParams(px(150), px(78)));
+            // Input tiles have a wordmark and nothing else, so it gets most of the tile.
+            boolean input = p.startsWith(INPUT_PREFIX);
+            col.addView(icon, new LinearLayout.LayoutParams(px(input ? w - 90 : 150), px(input ? Math.round(h * 0.32f) : 78)));
         } else {
             try { icon.setImageDrawable(pm.getApplicationIcon(p)); } catch (PackageManager.NameNotFoundException ignored) {}
             icon.setColorFilter(grey());
@@ -718,8 +761,8 @@ public class HomeScreen extends FrameLayout {
         t.setClickable(true);
         // The pill is the tile's background, so it never changes the tile's size.
         final GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0x33FFFFFF);
-        pill.setCornerRadius(px(radius));
+        pill.setColor(mini() ? 0x0FFFFFFF : 0x33FFFFFF); // Mini: just a hint, so the dock stays clear glass
+        pill.setCornerRadius(px(mini() ? 999 : radius));
         pill.setAlpha(0);
         t.setBackground(pill);
         final ObjectAnimator[] fading = new ObjectAnimator[1];
@@ -814,7 +857,7 @@ public class HomeScreen extends FrameLayout {
             items.add(L.t("Create folder"));
             actions.add(() -> folders.createFolder(p));
         }
-        if (where != DOCK) {
+        if (where != DOCK && !p.startsWith(INPUT_PREFIX)) {
             items.add(L.t("App info"));
             actions.add(() -> start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + p))));
         }

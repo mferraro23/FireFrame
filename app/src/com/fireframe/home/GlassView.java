@@ -3,6 +3,7 @@ package com.fireframe.home;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -37,8 +38,16 @@ final class GlassView extends FrameLayout {
         setWillNotDraw(false);
     }
 
+    final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint clearTint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint clearEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    int sheenH;
+
     @Override
     protected void onDraw(Canvas c) {
+        // The Mini dock is clear glass: the photo shows through, with a bright rim and a soft shine on top,
+        // instead of the frosted blur, which over a small pill averages out to flat grey.
+        if (this == s.glass && s.mini()) { drawClear(c); return; }
         rect.set(0, 0, getWidth(), getHeight());
         if (s.wall.blur != null) {
             if (shaderFor != s.wall.blur) {
@@ -59,5 +68,23 @@ final class GlassView extends FrameLayout {
             rect.inset(e, e);
             c.drawRoundRect(rect, radius - e, radius - e, edge);
         }
+    }
+
+    void drawClear(Canvas c) {
+        float r = getHeight() / 2f; // a full pill
+        rect.set(0, 0, getWidth(), getHeight());
+        clearTint.setColor(0x14FFFFFF);
+        c.drawRoundRect(rect, r, r, clearTint);
+        if (sheenH != getHeight()) { // the shine fades out by the middle of the pill
+            sheen.setShader(new LinearGradient(0, 0, 0, getHeight() * 0.55f, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            sheenH = getHeight();
+        }
+        c.drawRoundRect(rect, r, r, sheen);
+        clearEdge.setStyle(Paint.Style.STROKE);
+        clearEdge.setStrokeWidth(Math.max(1, s.px(1.5f)));
+        clearEdge.setColor(0x66FFFFFF);
+        float e = clearEdge.getStrokeWidth() / 2;
+        rect.inset(e, e);
+        c.drawRoundRect(rect, r - e, r - e, clearEdge);
     }
 }
